@@ -1,0 +1,130 @@
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["driverAdapters"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  BUYER
+  SELLER
+  ADMIN
+}
+
+enum StreamStatus {
+  SCHEDULED
+  LIVE
+  ENDED
+}
+
+enum OrderStatus {
+  PENDING
+  PAID
+  CANCELLED
+  REFUNDED
+}
+
+enum WalletTxType {
+  REWARD
+  SPEND
+  WITHDRAWAL
+}
+
+model User {
+  id            String         @id @default(cuid())
+  email         String         @unique
+  passwordHash  String
+  name          String
+  role          Role           @default(BUYER)
+  createdAt     DateTime       @default(now())
+  sellerProfile SellerProfile?
+  orders        Order[]
+  wallet        Wallet?
+  walletTxs     WalletTx[]
+}
+
+model SellerProfile {
+  id              String   @id @default(cuid())
+  userId          String   @unique
+  user            User     @relation(fields: [userId], references: [id])
+  stripeAccountId String?
+  stripeOnboarded Boolean  @default(false)
+  displayName     String
+  bio             String?
+  avatarUrl       String?
+  streams         Stream[]
+  products        Product[]
+}
+
+model Stream {
+  id           String        @id @default(cuid())
+  sellerId     String
+  seller       SellerProfile @relation(fields: [sellerId], references: [id])
+  title        String
+  description  String?
+  status       StreamStatus  @default(SCHEDULED)
+  agoraChannel String        @unique @default(cuid())
+  thumbnailUrl String?
+  category     String?
+  scheduledAt  DateTime?
+  startedAt    DateTime?
+  endedAt      DateTime?
+  createdAt    DateTime      @default(now())
+  products     Product[]
+}
+
+model Product {
+  id          String        @id @default(cuid())
+  sellerId    String
+  seller      SellerProfile @relation(fields: [sellerId], references: [id])
+  streamId    String?
+  stream      Stream?       @relation(fields: [streamId], references: [id])
+  title       String
+  description String?
+  price       Int           // in cents
+  inventory   Int           @default(0)
+  imageUrl    String?
+  createdAt   DateTime      @default(now())
+  orders      Order[]
+}
+
+model Order {
+  id                   String       @id @default(cuid())
+  buyerId              String
+  buyer                User         @relation(fields: [buyerId], references: [id])
+  productId            String
+  product              Product      @relation(fields: [productId], references: [id])
+  quantity             Int          @default(1)
+  subtotal             Int          // price × quantity, in cents
+  platformFee          Int          // subtotal × 0.20
+  sellerAmount         Int          // subtotal × 0.80
+  rewardAmount         Int          // subtotal × 0.15 (credited to buyer wallet)
+  walletAmountApplied  Int          @default(0) // wallet credits used toward this order
+  status               OrderStatus  @default(PENDING)
+  stripePaymentIntentId String?     @unique
+  createdAt            DateTime     @default(now())
+  walletTx             WalletTx?
+}
+
+model Wallet {
+  id        String     @id @default(cuid())
+  userId    String     @unique
+  user      User       @relation(fields: [userId], references: [id])
+  balance   Int        @default(0) // in cents
+  updatedAt DateTime   @updatedAt
+}
+
+model WalletTx {
+  id        String       @id @default(cuid())
+  userId    String
+  user      User         @relation(fields: [userId], references: [id])
+  type      WalletTxType
+  amount    Int          // positive = credit, negative = debit
+  orderId   String?      @unique
+  order     Order?       @relation(fields: [orderId], references: [id])
+  note      String?
+  createdAt DateTime     @default(now())
+}
